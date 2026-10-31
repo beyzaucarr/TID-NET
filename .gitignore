@@ -5,3 +5,5 @@ data/
 src/models/
 *.npy
 *.mp4
+checkpoints/
+*.pt
