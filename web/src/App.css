@@ -41,3 +41,11 @@ header p { margin: 4px 0 24px; color: var(--muted); }
 .pct { text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
 
 @media (max-width: 720px) { .stage { grid-template-columns: 1fr; } }
+.trial { display: flex; align-items: baseline; gap: 16px; flex-wrap: wrap; margin: 0 0 16px; padding: 12px 16px; background: var(--panel); border: 1px solid var(--accent); border-radius: 12px; }
+.trial .muted { color: var(--muted); font-size: .9rem; }
+.trial .target { font-size: 1.4rem; font-weight: 700; }
+.btn.ghost { margin-top: 10px; background: transparent; border: 1px solid var(--accent); color: var(--accent); }
+.verdict { margin-left: 8px; padding: 2px 10px; border-radius: 999px; font-size: .8rem; font-weight: 600; }
+.verdict.ok { background: rgba(62, 207, 142, .2); color: var(--ok); }
+.verdict.mid { background: rgba(255, 193, 77, .2); color: #ffc14d; }
+.verdict.bad { background: rgba(255, 107, 107, .2); color: var(--bad); }
