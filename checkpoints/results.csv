@@ -1,0 +1,9 @@
+name,arch,augment,velocity,epochs,params_M,best_val_acc,test_acc
+transformer_noaug,transformer,False,False,60,0.440,91.01,91.05
+gru,gru,True,False,60,0.530,85.56,85.27
+transformer_vel,transformer,True,True,60,0.452,92.15,90.59
+transformer_aug_s1,transformer,True,False,60,0.440,91.51,91.10
+transformer_aug_s2,transformer,True,False,60,0.440,91.99,91.39
+transformer_noaug_s1,transformer,False,False,60,0.440,91.20,90.75
+transformer_noaug_s2,transformer,False,False,60,0.440,91.53,91.26
+transformer_aug_s42,transformer,True,False,60,0.440,91.58,91.90
