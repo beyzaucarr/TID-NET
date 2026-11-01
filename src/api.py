@@ -2,24 +2,29 @@
 
 Calistir:  python -m uvicorn api:app --app-dir src --port 8000
 Deneme:    http://127.0.0.1:8000/docs
+Web arayuzu kamera karelerini (JPEG) WebSocket ile /ws'e yollar.
 """
 import csv
+import json
 from pathlib import Path
 
+import cv2
 import numpy as np
 import torch
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
-from extract import resample  # egitimle ayni yeniden ornekleme
+from extract import ensure_models, make_landmarkers, normalize, raw_landmarks, resample
 from model import TidNet
 
 ROOT = Path(__file__).resolve().parent.parent
 CKPT = ROOT / "checkpoints" / "best.pt"
 NAMES_CSV = ROOT / "data" / "class_names.csv"  # istege bagli: id,isim
 N_FRAMES, FEAT_DIM, N_CLASSES = 48, 98, 226
+WEB_FPS = 15  # arayuzun kare gonderme hizi (zaman damgasi icin)
 
+ensure_models()
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 model = TidNet(n_classes=N_CLASSES).to(device)
 model_loaded = False
@@ -38,10 +43,25 @@ if NAMES_CSV.exists():
 app = FastAPI(title="TID-NET")
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173", "http://localhost:3000"],
+    allow_origins=["http://127.0.0.1:5173", "http://localhost:5173"],
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+def predict_features(arr, top_k=5):
+    """arr: (T, 98) normalize edilmis dizi -> en olasi top_k sinif."""
+    seq = resample(arr, N_FRAMES)
+    x = torch.from_numpy(np.asarray(seq, dtype=np.float32)).unsqueeze(0).to(device)
+    with torch.no_grad():
+        probs = torch.softmax(model(x).float(), dim=-1)[0]
+    k = max(1, min(top_k, N_CLASSES))
+    conf, idx = probs.topk(k)
+    return [
+        {"class_id": int(i), "name": names.get(int(i), f"sinif {int(i)}"),
+         "confidence": round(float(c), 4)}
+        for c, i in zip(conf.tolist(), idx.tolist())
+    ]
 
 
 class PredictRequest(BaseModel):
@@ -59,16 +79,54 @@ def predict(req: PredictRequest):
     arr = np.asarray(req.landmarks, dtype=np.float32)
     if arr.ndim != 2 or arr.shape[1] != FEAT_DIM or arr.shape[0] < 2:
         raise HTTPException(400, f"landmarks sekli (T, {FEAT_DIM}) olmali, T >= 2")
-    seq = resample(arr, N_FRAMES)
-    x = torch.from_numpy(np.asarray(seq, dtype=np.float32)).unsqueeze(0).to(device)
-    with torch.no_grad():
-        probs = torch.softmax(model(x).float(), dim=-1)[0]
-    k = max(1, min(req.top_k, N_CLASSES))
-    conf, idx = probs.topk(k)
-    return {
-        "predictions": [
-            {"class_id": int(i), "name": names.get(int(i), f"sinif {int(i)}"),
-             "confidence": round(float(c), 4)}
-            for c, i in zip(conf.tolist(), idx.tolist())
-        ]
-    }
+    return {"predictions": predict_features(arr, req.top_k)}
+
+
+@app.websocket("/ws")
+async def ws_endpoint(ws: WebSocket):
+    await ws.accept()
+    pose, hands = make_landmarkers()
+    feats, n = [], 0
+    try:
+        while True:
+            msg = await ws.receive()
+            if msg["type"] == "websocket.disconnect":
+                break
+            if msg.get("bytes") is not None:  # bir kamera karesi (JPEG)
+                frame = cv2.imdecode(np.frombuffer(msg["bytes"], np.uint8), cv2.IMREAD_COLOR)
+                if frame is None:
+                    continue
+                h, w = frame.shape[:2]
+                raw = raw_landmarks(frame, pose, hands, int(n * 1000 / WEB_FPS))
+                raw[:, 0] *= w / h  # kare olmayan goruntuyu egitimdeki (kare) olcege getir
+                feats.append(normalize(raw))
+                n += 1
+            elif msg.get("text") is not None:
+                kind = json.loads(msg["text"]).get("type")
+                if kind == "start":
+                    feats, n = [], 0
+                elif kind == "stop":
+                    if len(feats) < 8:
+                        await ws.send_json({"type": "error",
+                                            "message": "Kayit cok kisa, tekrar dene."})
+                    else:
+                        arr = np.stack(feats)
+                        left = (np.abs(arr[:, 14:56]).sum(1) > 0).mean()
+                        right = (np.abs(arr[:, 56:98]).sum(1) > 0).mean()
+                        pose_ok = (np.abs(arr).sum(1) > 0).mean()
+                        await ws.send_json({
+                            "type": "result",
+                            "predictions": predict_features(arr),
+                            "note": (f"{len(arr)} kare | pose %{pose_ok*100:.0f} | "
+                                     f"Left el %{left*100:.0f} | Right el %{right*100:.0f}"),
+                        })
+                    feats, n = [], 0
+                    # bir sonraki kayit icin takip durumunu sifirla
+                    pose.close()
+                    hands.close()
+                    pose, hands = make_landmarkers()
+    except WebSocketDisconnect:
+        pass
+    finally:
+        pose.close()
+        hands.close()
