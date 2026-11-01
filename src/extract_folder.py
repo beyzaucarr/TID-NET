@@ -11,12 +11,19 @@ import argparse
 import contextlib
 import io
 import multiprocessing
+import os
 from pathlib import Path
 
 import numpy as np
 from tqdm import tqdm
 
 from extract import OUT_DIR, ensure_models, process_video
+
+
+def init_worker():
+    """Isci surecinin stderr'ini kapat (MediaPipe uyarilari terminali yavaslatiyor)."""
+    devnull = os.open(os.devnull, os.O_WRONLY)
+    os.dup2(devnull, 2)
 
 
 def work(job):
@@ -57,7 +64,7 @@ def main():
     print(f"{len(jobs)} video islenecek, {args.workers} isci")
 
     failed = []
-    with multiprocessing.Pool(args.workers) as pool:
+    with multiprocessing.Pool(args.workers, initializer=init_worker) as pool:
         for name, ok in tqdm(pool.imap_unordered(work, jobs), total=len(jobs)):
             if not ok:
                 failed.append(name)
