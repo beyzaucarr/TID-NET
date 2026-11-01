@@ -37,8 +37,8 @@ names = {}
 if NAMES_CSV.exists():
     with open(NAMES_CSV, encoding="utf-8") as f:
         for row in csv.reader(f):
-            if len(row) >= 2 and row[0].isdigit():
-                names[int(row[0])] = row[1]
+            if len(row) >= 3 and row[0].isdigit():
+                names[int(row[0])] = f"{row[1]} ({row[2]})"
 
 app = FastAPI(title="TID-NET")
 app.add_middleware(
