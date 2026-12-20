@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<title>TID-NET Avatar Önizleme</title>
+<style>
+  body { margin: 0; font-family: system-ui, "Segoe UI", sans-serif; background: #F6F4EF; color: #14213D; }
+  header { padding: 18px 28px 6px; }
+  h1 { margin: 0; font-size: 26px; }
+  p.sub { margin: 4px 0 0; color: #4A5568; }
+  main { display: flex; gap: 24px; padding: 16px 28px 28px; flex-wrap: wrap; }
+  .words { display: flex; flex-direction: column; gap: 6px; min-width: 170px; }
+  .words button { text-align: left; padding: 9px 14px; border: 1.5px solid #D6D1C4; border-radius: 10px;
+                  background: #fff; font-size: 16px; cursor: pointer; color: #14213D; }
+  .words button.on { border-color: #C4561B; background: #FBEADF; font-weight: 600; }
+  .stage { display: flex; gap: 16px; flex-wrap: wrap; }
+  .panel { text-align: center; }
+  canvas { border-radius: 18px; display: block; }
+  .cap { margin-top: 8px; font-weight: 600; }
+  .ctl { display: flex; gap: 14px; align-items: center; margin-top: 14px; flex-wrap: wrap; }
+  .ctl button { padding: 7px 14px; border-radius: 8px; border: 1.5px solid #D6D1C4; background: #fff; cursor: pointer; }
+  .ctl button.on { border-color: #2B5C9E; background: #E4ECF7; }
+  .meta { color: #4A5568; font-size: 13px; margin-top: 8px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>TID-NET · Avatar önizleme</h1>
+  <p class="sub">Her kelime için AUTSL eğitim setindeki en tipik videonun noktalarından çizildi (49 nokta, 48 kare).</p>
+</header>
+<main>
+  <div class="words" id="words"></div>
+  <div>
+    <div class="stage">
+      <div class="panel"><canvas id="cB" width="420" height="500"></canvas><div class="cap">Stilize 2D avatar</div></div>
+      <div class="panel"><canvas id="cA" width="420" height="500"></canvas><div class="cap">İskelet</div></div>
+    </div>
+    <div class="ctl">
+      <span>Hız:</span>
+      <button data-s="0.5">0.5×</button><button data-s="1" class="on">1×</button>
+      <button id="pp">Duraklat</button>
+    </div>
+    <div class="meta" id="meta"></div>
+  </div>
+</main>
+<script>
+const DATA = __DATA__;
+const ARMS = [[1,3],[3,5],[2,4],[4,6]];
+const FINGERS = [[0,1,2,3,4],[0,5,6,7,8],[9,10,11,12],[13,14,15,16],[0,17,18,19,20]];
+const PALM = [0,1,5,9,13,17];
+let cur = DATA[0], t = 0, speed = 1, playing = true, last = performance.now();
+const FPS = 16, HOLD = 10; // 48 kare ~3 sn, sonda kisa bekleme
+
+function frameAt(f) {           // iki kare arasi yumusak gecis
+  const n = cur.frames.length, i = Math.min(Math.floor(f), n - 1), j = Math.min(i + 1, n - 1), a = f - i;
+  const A = cur.frames[i], B = cur.frames[j];
+  return A.map((v, k) => v + (B[k] - v) * a);
+}
+function P(fr, i) { return [fr[2*i], fr[2*i+1]]; }
+function seen(p) { return Math.abs(p[0]) + Math.abs(p[1]) > 1e-6; }
+
+function view(cv) {
+  const s = cv.height / 3.4, ox = cv.width / 2, oy = cv.height * 0.40;
+  return p => [ox + p[0] * s, oy + p[1] * s];
+}
+function line(g, a, b, w, c) { g.strokeStyle = c; g.lineWidth = w; g.lineCap = "round";
+  g.beginPath(); g.moveTo(...a); g.lineTo(...b); g.stroke(); }
+
+function hands(fr) {             // iki el slotu (7..27, 28..48)
+  return [7, 28].map(b => Array.from({length: 21}, (_, k) => P(fr, b + k)))
+                .filter(h => seen(h[0]));
+}
+
+function drawSkeleton(cv, fr) {
+  const g = cv.getContext("2d"), V = view(cv);
+  g.fillStyle = "#fff"; g.fillRect(0, 0, cv.width, cv.height);
+  line(g, V(P(fr,1)), V(P(fr,2)), 4, "#2B5C9E");
+  ARMS.forEach(([a,b]) => { if (seen(P(fr,a)) && seen(P(fr,b))) line(g, V(P(fr,a)), V(P(fr,b)), 4, "#2B5C9E"); });
+  hands(fr).forEach(h => {
+    FINGERS.forEach(ch => { for (let k = 0; k < ch.length - 1; k++) line(g, V(h[ch[k]]), V(h[ch[k+1]]), 2, "#7C93B8"); });
+    h.forEach(p => { g.fillStyle = "#C4561B"; g.beginPath(); g.arc(...V(p), 2.6, 0, 7); g.fill(); });
+  });
+  [0,1,2,3,4,5,6].forEach(i => { const p = P(fr,i); if (seen(p)) { g.fillStyle = "#C4561B"; g.beginPath(); g.arc(...V(p), 4.5, 0, 7); g.fill(); } });
+}
+
+function limb(g, A, B, w1, w2, fill, edge) {   // yuvarlak uclu kalin cizgi + ince kontur
+  g.lineCap = "round";
+  g.strokeStyle = edge; g.lineWidth = Math.max(w1, w2) + 3; g.beginPath(); g.moveTo(...A); g.lineTo(...B); g.stroke();
+  g.strokeStyle = fill; g.lineWidth = Math.max(w1, w2); g.beginPath(); g.moveTo(...A); g.lineTo(...B); g.stroke();
+}
+function seg(g, pts, w, fill, edge) {           // birden cok parcayi dikissiz ciz
+  g.lineCap = "round"; g.lineJoin = "round";
+  [[w + 3, edge], [w, fill]].forEach(([lw, c]) => { g.strokeStyle = c; g.lineWidth = lw; g.beginPath();
+    pts.forEach((q, i) => i ? g.lineTo(...q) : g.moveTo(...q)); g.stroke(); });
+}
+function drawAvatar(cv, fr) {
+  const g = cv.getContext("2d"), V = view(cv), s = cv.height / 3.4;
+  const SKIN = "#F2C2A2", SKIN_E = "#CC9172", SHIRT = "#D93A3A", SHIRT_E = "#9E2323", SHIRT_D = "#C22F30", HAIR = "#E8BE55", HAIR_D = "#B98B2C", BROW = "#A8782E";
+  const ls = P(fr,1), rs = P(fr,2), nose = P(fr,0);
+  const [a, b] = [V(ls), V(rs)], L = a[0] < b[0] ? a : b, R = a[0] < b[0] ? b : a;
+  const cx = (L[0]+R[0])/2, sy = (L[1]+R[1])/2, half = (R[0]-L[0])/2;
+  // arka plan: yumusak isik, arkada halka, zemin
+  const W0 = cv.width, H0 = cv.height;
+  const bg = g.createLinearGradient(0, 0, W0, H0); bg.addColorStop(0, "#FFE9DF"); bg.addColorStop(0.55, "#F3E3F7"); bg.addColorStop(1, "#D9E4FB");
+  g.fillStyle = bg; g.fillRect(0, 0, W0, H0);
+  const glow = g.createRadialGradient(W0/2, H0*0.36, 10, W0/2, H0*0.36, H0*0.55);
+  glow.addColorStop(0, "rgba(255,255,255,0.85)"); glow.addColorStop(1, "rgba(255,255,255,0)");
+  g.fillStyle = glow; g.fillRect(0, 0, W0, H0);
+  g.fillStyle = "rgba(196,86,27,0.10)"; g.beginPath(); g.arc(W0*0.86, H0*0.12, 46, 0, 7); g.fill();
+  g.fillStyle = "rgba(43,92,158,0.10)"; g.beginPath(); g.arc(W0*0.10, H0*0.70, 64, 0, 7); g.fill();
+  g.fillStyle = "rgba(124,92,214,0.10)"; g.beginPath(); g.arc(W0*0.18, H0*0.14, 22, 0, 7); g.fill();
+  g.strokeStyle = "rgba(255,255,255,0.9)"; g.lineWidth = 3; g.beginPath(); g.arc(W0/2, H0*0.36, H0*0.33, 0, 7); g.stroke();
+  g.fillStyle = "rgba(120,100,200,0.10)"; g.beginPath(); g.ellipse(W0/2, H0 + 10, W0*0.62, 90, 0, 0, 7); g.fill();
+  // golge
+  // uzun sac (arka katman, govdenin arkasinda)
+  if (seen(nose)) { const hc0 = V([nose[0], nose[1] - 0.04]);
+    g.fillStyle = HAIR; g.beginPath();
+    g.moveTo(hc0[0] - 0.33*s, hc0[1] - 0.05*s);
+    g.bezierCurveTo(hc0[0] - 0.40*s, hc0[1] + 0.12*s, hc0[0] - 0.38*s, hc0[1] + 0.26*s, hc0[0] - 0.30*s, hc0[1] + 0.30*s);
+    g.quadraticCurveTo(hc0[0], hc0[1] + 0.20*s, hc0[0] + 0.30*s, hc0[1] + 0.30*s);
+    g.bezierCurveTo(hc0[0] + 0.38*s, hc0[1] + 0.26*s, hc0[0] + 0.40*s, hc0[1] + 0.12*s, hc0[0] + 0.33*s, hc0[1] - 0.05*s);
+    g.closePath(); g.fill(); g.strokeStyle = HAIR_D; g.lineWidth = 2; g.stroke(); }
+  // govde (omuzlar yuvarlak, bele dogru hafif daralan)
+  const torso = () => { const wy = sy + 1.05*s, ww = half*0.62;
+    g.beginPath();
+    g.moveTo(L[0]-0.09*s, L[1]+0.10*s);
+    g.quadraticCurveTo(L[0]-0.09*s, L[1]-0.09*s, L[0]+0.08*s, L[1]-0.08*s);
+    g.lineTo(R[0]-0.08*s, R[1]-0.08*s);
+    g.quadraticCurveTo(R[0]+0.09*s, R[1]-0.09*s, R[0]+0.09*s, R[1]+0.10*s);
+    g.quadraticCurveTo(cx + half*0.70, sy + 0.55*s, cx + ww, wy);
+    g.quadraticCurveTo(cx + ww*1.15, wy + 0.4*s, cx + ww*1.25, cv.height + 5);
+    g.lineTo(cx - ww*1.25, cv.height + 5);
+    g.quadraticCurveTo(cx - ww*1.15, wy + 0.4*s, cx - ww, wy);
+    g.quadraticCurveTo(cx - half*0.70, sy + 0.55*s, L[0]-0.09*s, L[1]+0.10*s);
+    g.closePath(); };
+  const tg = g.createLinearGradient(L[0], 0, R[0], 0); tg.addColorStop(0, SHIRT_D); tg.addColorStop(0.5, SHIRT); tg.addColorStop(1, SHIRT_D);
+  torso(); g.fillStyle = tg; g.fill(); g.strokeStyle = SHIRT_E; g.lineWidth = 2; g.stroke();
+  // boyun + yaka
+  if (seen(nose)) {
+    const hc = V([nose[0], nose[1] - 0.04]);
+    limb(g, [cx, sy - 0.02*s], [hc[0], hc[1] + 0.22*s], 0.17*s, 0.17*s, SKIN, SKIN_E);
+    g.fillStyle = SKIN; g.strokeStyle = SHIRT_E; g.lineWidth = 2; g.beginPath(); g.moveTo(cx - 0.17*s, sy - 0.085*s); g.quadraticCurveTo(cx, sy + 0.12*s, cx + 0.17*s, sy - 0.085*s); g.closePath(); g.fill(); g.stroke();
+    // yuz
+    g.fillStyle = SKIN; g.strokeStyle = SKIN_E; g.lineWidth = 2;
+    g.beginPath(); g.ellipse(hc[0], hc[1], 0.27*s, 0.34*s, 0, 0, 7); g.fill(); g.stroke();
+    // on sac ve tepe
+    g.fillStyle = HAIR; g.beginPath();
+    g.moveTo(hc[0] - 0.30*s, hc[1] + 0.06*s);
+    g.bezierCurveTo(hc[0] - 0.36*s, hc[1] - 0.50*s, hc[0] + 0.36*s, hc[1] - 0.50*s, hc[0] + 0.30*s, hc[1] + 0.06*s);
+    g.quadraticCurveTo(hc[0] + 0.26*s, hc[1] - 0.18*s, hc[0] + 0.02*s, hc[1] - 0.19*s);
+    g.quadraticCurveTo(hc[0] - 0.12*s, hc[1] - 0.10*s, hc[0] - 0.22*s, hc[1] - 0.12*s);
+    g.quadraticCurveTo(hc[0] - 0.28*s, hc[1] - 0.06*s, hc[0] - 0.30*s, hc[1] + 0.06*s); g.fill(); g.strokeStyle = HAIR_D; g.lineWidth = 2; g.stroke();
+    // kaslar
+    g.strokeStyle = BROW; g.lineWidth = 0.018*s; g.lineCap = "round";
+    [-1, 1].forEach(k => { g.beginPath(); g.moveTo(hc[0] + k*0.06*s, hc[1] - 0.065*s); g.quadraticCurveTo(hc[0] + k*0.11*s, hc[1] - 0.095*s, hc[0] + k*0.16*s, hc[1] - 0.07*s); g.stroke(); });
+    // gozler + kirpik
+    [-0.11, 0.11].forEach(dx => { const ex = hc[0] + dx*s, ey = hc[1] + 0.005*s;
+      g.fillStyle = "#2A2220"; g.beginPath(); g.ellipse(ex, ey, 0.026*s, 0.034*s, 0, 0, 7); g.fill();
+      g.fillStyle = "#fff"; g.beginPath(); g.arc(ex + 0.008*s, ey - 0.01*s, 0.008*s, 0, 7); g.fill();
+      g.strokeStyle = "#2A2220"; g.lineWidth = 0.012*s; g.beginPath(); g.moveTo(ex + Math.sign(dx)*0.02*s, ey - 0.03*s); g.lineTo(ex + Math.sign(dx)*0.045*s, ey - 0.045*s); g.stroke(); });
+    // yanak, burun, dudak
+    g.fillStyle = "rgba(232,120,120,0.28)"; [-0.15, 0.15].forEach(dx => { g.beginPath(); g.ellipse(hc[0] + dx*s, hc[1] + 0.10*s, 0.05*s, 0.03*s, 0, 0, 7); g.fill(); });
+    g.strokeStyle = SKIN_E; g.lineWidth = 0.014*s; g.beginPath(); g.moveTo(hc[0], hc[1] + 0.05*s); g.quadraticCurveTo(hc[0] - 0.025*s, hc[1] + 0.11*s, hc[0] + 0.012*s, hc[1] + 0.115*s); g.stroke();
+    g.fillStyle = "#D0645E"; g.beginPath(); g.moveTo(hc[0] - 0.06*s, hc[1] + 0.165*s);
+    g.quadraticCurveTo(hc[0], hc[1] + 0.15*s, hc[0] + 0.06*s, hc[1] + 0.165*s); g.quadraticCurveTo(hc[0], hc[1] + 0.215*s, hc[0] - 0.06*s, hc[1] + 0.165*s); g.fill();
+  }
+  // kollar: ust kol tisort kolu, on kol ten; dirsek ve omuz yuvarlak
+  [[1,3,5],[2,4,6]].forEach(([sh, el, wr]) => {
+    const S = V(P(fr,sh)), E = V(P(fr,el)), Wp = P(fr,wr);
+    if (!seen(P(fr,el))) return;
+    seg(g, seen(Wp) ? [S, E, V(Wp)] : [S, E], 0.13*s, SKIN, SKIN_E);
+    const M = [S[0] + (E[0]-S[0])*0.55, S[1] + (E[1]-S[1])*0.55];
+    seg(g, [S, [S[0] + (E[0]-S[0])*0.35, S[1] + (E[1]-S[1])*0.35]], 0.20*s, SHIRT, SHIRT_E);
+  });
+  // eller
+  hands(fr).forEach(h => {
+    const Vh = h.map(V);
+    g.fillStyle = SKIN; g.strokeStyle = SKIN_E; g.lineWidth = 2; g.lineJoin = "round";
+    g.beginPath(); PALM.forEach((k, i) => i ? g.lineTo(...Vh[k]) : g.moveTo(...Vh[k])); g.closePath();
+    g.save(); g.lineWidth = 0.08*s; g.strokeStyle = SKIN_E; g.stroke(); g.lineWidth = 0.08*s - 3; g.strokeStyle = SKIN; g.stroke(); g.fill(); g.restore();
+    FINGERS.forEach(ch => {
+      const pts = (ch[0] === 0 ? ch.slice(1) : ch).map(k => Vh[k]);
+      [[0.066, SKIN_E], [0.066*s - 3, SKIN]].forEach(([w, c], i) => {
+        g.strokeStyle = c; g.lineWidth = i ? w : w*s; g.lineCap = "round"; g.lineJoin = "round"; g.beginPath();
+        pts.forEach((q, j) => j ? g.lineTo(...q) : g.moveTo(...q)); g.stroke();
+      });
+    });
+  });
+}
+
+function tick(now) {
+  const dt = Math.max(0, (now - last) / 1000); last = now;
+  if (playing) t += dt * FPS * speed;
+  const n = cur.frames.length;
+  if (t > n - 1 + HOLD) t = 0;
+  const fr = frameAt(Math.min(t, n - 1));
+  drawAvatar(document.getElementById("cB"), fr);
+  drawSkeleton(document.getElementById("cA"), fr);
+  requestAnimationFrame(tick);
+}
+
+const W = document.getElementById("words");
+DATA.forEach(c => {
+  const b = document.createElement("button"); b.textContent = c.tr;
+  b.onclick = () => { cur = c; t = 0; [...W.children].forEach(x => x.classList.toggle("on", x === b));
+    document.getElementById("meta").textContent = `${c.tr} (${c.en}) · referans video: ${c.video}`; };
+  W.appendChild(b);
+});
+W.firstChild.click();
+document.querySelectorAll("[data-s]").forEach(b => b.onclick = () => {
+  speed = +b.dataset.s; document.querySelectorAll("[data-s]").forEach(x => x.classList.toggle("on", x === b)); });
+document.getElementById("pp").onclick = e => { playing = !playing; e.target.textContent = playing ? "Duraklat" : "Oynat"; };
+requestAnimationFrame(tick);
+</script>
+</body>
+</html>

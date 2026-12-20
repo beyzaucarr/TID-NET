@@ -7,3 +7,4 @@ transformer_aug_s2,transformer,True,False,60,0.440,91.99,91.39
 transformer_noaug_s1,transformer,False,False,60,0.440,91.20,90.75
 transformer_noaug_s2,transformer,False,False,60,0.440,91.53,91.26
 transformer_aug_s42,transformer,True,False,60,0.440,91.58,91.90
+transformer_aug_s42_e100,transformer,True,False,100,0.440,91.99,91.58

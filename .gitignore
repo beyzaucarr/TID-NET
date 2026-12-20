@@ -8,3 +8,10 @@ src/models/
 checkpoints/
 *.pt
 *.zip
+
+# buyuk / veri setinden turetilmis dosyalar (GitHub'a gitmez)
+checkpoints_yedek/
+web/public/refs3d/
+web/public/refs.json
+*.vrm
+avatar_preview.html
