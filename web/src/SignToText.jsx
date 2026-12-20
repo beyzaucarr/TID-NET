@@ -1,10 +1,25 @@
 import { useEffect, useRef, useState } from "react";
+import { LocalConnection, sendCanvas } from "./engine/local.js";
 import { drawSkeleton, drawHands, checkPosition, drawGuide } from "./Practice.jsx";
 import { speak } from "./speech.js";
+import { glossToTurkish } from "./glossToTurkish.js";
 
-const WS_URL = "ws://127.0.0.1:8000/ws";
 const FPS = 15;
 const LOW = 0.3;   // bu guvenin altindaki kelimeler "emin degilim" olarak isaretlenir
+
+// kisa uyari sesleri: isaret algilaninca alcak, kelime alininca yuksek ton
+let actx = null;
+function beep(freq, ms = 90) {
+  try {
+    actx = actx ?? new (window.AudioContext || window.webkitAudioContext)();
+    const o = actx.createOscillator(), g = actx.createGain();
+    o.frequency.value = freq; o.type = "sine";
+    g.gain.setValueAtTime(0.0001, actx.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.18, actx.currentTime + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.0001, actx.currentTime + ms / 1000);
+    o.connect(g).connect(actx.destination); o.start(); o.stop(actx.currentTime + ms / 1000 + 0.02);
+  } catch { /* ses calinamazsa sessiz gec */ }
+}
 
 const trName = (p, words) => words.get(p.class_id)?.tr ?? p.name.split(" (")[0];
 
@@ -16,6 +31,8 @@ export default function SignToText() {
   const [wsOk, setWsOk] = useState(false);
   const [running, setRunning] = useState(false);
   const [active, setActive] = useState(false);       // su an isaret yapiliyor mu
+  const [got, setGot] = useState(null);               // az once alinan kelime (kisa sure gosterilir)
+  const gotTimer = useRef(null);
   const [sentence, setSentence] = useState([]);       // [{preds, pick}]
   const [open, setOpen] = useState(-1);               // alternatifleri acik olan kelime
   const [error, setError] = useState("");
@@ -39,7 +56,7 @@ export default function SignToText() {
   useEffect(() => {
     let closed = false, retry;
     const connect = () => {
-      const ws = new WebSocket(WS_URL);
+      const ws = new LocalConnection();
       wsRef.current = ws;
       ws.onopen = () => { setWsOk(true); if (runRef.current) ws.send(JSON.stringify({ type: "cont", on: true })); };
       ws.onclose = () => { setWsOk(false); if (!closed) retry = setTimeout(connect, 2000); };
@@ -63,9 +80,17 @@ export default function SignToText() {
           return;
         }
         if (!runRef.current) return;
-        if (d.type === "cstate") setActive(d.state === "active");
+        if (d.type === "cstate") {
+          const on = d.state === "active";
+          setActive(on);
+          if (on) { beep(440); setGot(null); }
+        }
         else if (d.type === "word") {
           setSentence((s) => [...s, { preds: d.predictions, pick: 0 }]);
+          beep(880, 120);
+          setGot(trName(d.predictions[0], wordsRef.current));
+          clearTimeout(gotTimer.current);
+          gotTimer.current = setTimeout(() => setGot(null), 2500);
           speak(trName(d.predictions[0], wordsRef.current));
         }
       };
@@ -84,7 +109,7 @@ export default function SignToText() {
       if (!v || !c || ws.readyState !== 1) return;
       c.width = 640; c.height = 480;
       c.getContext("2d").drawImage(v, 0, 0, 640, 480);
-      c.toBlob((b) => b && ws.readyState === 1 && ws.send(b), "image/jpeg", 0.6);
+      sendCanvas(ws, c, 0.6);
     }, 125);
     return () => { clearInterval(id); if (ws.readyState === 1) ws.send(JSON.stringify({ type: "preview", on: false })); };
   }, [running, camOk, wsOk]);
@@ -99,7 +124,7 @@ export default function SignToText() {
       if (!v || !c || ws.readyState !== 1) return;
       c.width = 640; c.height = 480;
       c.getContext("2d").drawImage(v, 0, 0, 640, 480);
-      c.toBlob((b) => b && ws.readyState === 1 && ws.send(b), "image/jpeg", 0.7);
+      sendCanvas(ws, c, 0.7);
     }, 1000 / FPS);
     return () => {
       clearInterval(id);
@@ -114,40 +139,48 @@ export default function SignToText() {
   };
 
   const text = sentence.map((w) => trName(w.preds[w.pick], words));
-  const sentenceStr = text.length ? text.join(" ").replace(/^./, (c) => c.toLocaleUpperCase("tr")) + "." : "";
+  const sentenceStr = text.length ? glossToTurkish(text) : "";
+  const glossStr = text.join(" · ");
   const choose = (i, k) => { setSentence((s) => s.map((w, j) => (j === i ? { ...w, pick: k } : w))); setOpen(-1); };
   const remove = (i) => { setSentence((s) => s.filter((_, j) => j !== i)); setOpen(-1); };
 
   return (
     <div className="s2t">
       <div className="s2t-cam">
-        <div className={"cam" + (running || ready ? " live" : "")}>
+        <div className={"cam" + (running || ready ? " live" : "") + (running && active ? " rec" : "") + (running && got && !active ? " got" : "")}>
           <video ref={videoRef} autoPlay playsInline muted />
           <canvas ref={overlayRef} width={640} height={480} className="cam-overlay" />
           <canvas ref={grabRef} style={{ display: "none" }} />
           {running ? (
-            <div className={"s2t-state" + (active ? " on" : "") + (!guide.ok && !active ? " warn" : "")}>
-              {active ? "● İşaret algılanıyor…" : guide.ok ? "Hazır — işareti yap, sonra ellerini indir" : guide.msg}
+            <div className={"s2t-state" + (active ? " on" : got ? " got" : "") + (!guide.ok && !active && !got ? " warn" : "")}>
+              {active ? "● Kaydediyorum… bitince ellerini indir"
+                : got ? `✓ "${got}" alındı — sıradaki işarete geç`
+                : guide.ok ? "Hazır — ellerini kaldırıp işareti yap" : guide.msg}
             </div>
           ) : (
             <div className={"cam-guide" + (guide.ok ? " ok" : "")}>{guide.ok ? "✓ " : ""}{guide.msg}</div>
           )}
           <div className="cam-pills">
             <span className={"pill " + (camOk ? "ok" : "bad")}>Kamera</span>
-            <span className={"pill " + (wsOk ? "ok" : "bad")}>{wsOk ? "Sunucu bağlı" : "Sunucu yok"}</span>
+            <span className={"pill " + (wsOk ? "ok" : "bad")}>{wsOk ? "Model hazır" : "Model yükleniyor…"}</span>
           </div>
         </div>
         <button className={"practice" + (running ? " stop" : "")} onClick={toggle} disabled={!camOk || !wsOk || (!running && !ready)}>
           {running ? "■ Durdur" : ready ? "▶ Çevirmeye başla" : "Önce yüzünü ve omuzlarını çerçeveye yerleştir"}
         </button>
         {error && <div className="t2s-note warn">{error}</div>}
-        <div className="t2s-note">Her kelimeden sonra ellerini kısa bir an kucağına / beline indir; sistem kelimeleri böyle ayırıyor.</div>
+        <div className="s2t-steps">
+          <span><b>1</b> Ellerini kaldır, işareti yap <i>(kalın “bip”: kayıt başladı)</i></span>
+          <span><b>2</b> Bitince ellerini beline indir <i>(ince “bip”: kelime alındı)</i></span>
+          <span><b>3</b> Yeşil “alındı” yazısını görünce sıradaki işarete geç</span>
+        </div>
       </div>
 
       <div className="s2t-out">
         <div className="t2s-card">
           <div className="pr-label">Çeviri</div>
           <div className="s2t-sentence">{sentenceStr || <span className="ph">İşaret yaptıkça cümle burada oluşacak…</span>}</div>
+          {glossStr && <div className="s2t-gloss" title="İşaret dilindeki sıra; yukarıdaki cümle Türkçe dil bilgisine göre düzenlendi">İşaretler: {glossStr}</div>}
           <div className="t2s-actions">
             <button className="primary" disabled={!sentenceStr} onClick={() => speak(sentenceStr, { force: true })}>🔊 Sesli oku</button>
             <button className="chip" disabled={!sentence.length} onClick={() => remove(sentence.length - 1)}>⌫ Son kelimeyi sil</button>

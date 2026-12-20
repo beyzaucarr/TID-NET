@@ -76,9 +76,11 @@ export default function Dictionary({ onPractice }) {
                   title="Solak kullanıcılar için elleri değiştirir">
             ⇄ Elleri değiştir
           </button>
-          <button className={"chip" + (showVideo ? " on" : "")} onClick={() => setShowVideo(!showVideo)}>
-            🎬 Orijinal video
-          </button>
+          {import.meta.env.DEV && (   // AUTSL videolari yalnizca yerel surumde (yayinda yok)
+            <button className={"chip" + (showVideo ? " on" : "")} onClick={() => setShowVideo(!showVideo)}>
+              🎬 Orijinal video
+            </button>
+          )}
         </div>
       </div>
 

@@ -57,7 +57,13 @@ export default function TextToSign() {
   };
 
   const playingToken = seq && cur >= 0 ? seq.tokenPos[cur] : -1;
-  const missing = tokens.filter((t) => !t.word).length;
+  const content = tokens.filter((t) => !t.stop);
+  const missing = content.filter((t) => !t.word).length;
+  const [openTok, setOpenTok] = useState(-1);
+  const replaceTok = (i, w) => {
+    const next = tokens.map((t, j) => (j === i ? t.text.replace(/^[^.,!?;:]+/, w.tr) : t.text)).join(" ");
+    setOpenTok(-1); setText(next); run(next);
+  };
   const current = playingToken >= 0 ? tokens[playingToken] : null;
 
   return (
@@ -86,18 +92,35 @@ export default function TextToSign() {
 
         {tokens.length > 0 && (
           <div className="t2s-card">
-            <div className="pr-label">İşaret sırası</div>
+            <div className="t2s-head">
+              <div className="pr-label">İşaret sırası</div>
+              <span className={"t2s-count" + (missing ? " part" : " full")}>
+                {content.length - missing} / {content.length} kelime işaretlenebildi
+              </span>
+            </div>
             <div className="t2s-tokens">
               {tokens.map((t, i) => (
-                <span key={i} className={"tok" + (t.word ? "" : " miss") + (i === playingToken ? " on" : "")}
-                      title={t.word ? `İşaret: ${t.word.tr}` : "Sözlükte yok, atlanıyor"}>
-                  {t.text.replace(/[.,!?;:]+$/, "")}
-                  {t.word && t.word.tr.toLocaleLowerCase("tr") !== t.text.replace(/[.,!?;:]+$/, "").toLocaleLowerCase("tr") &&
-                    <small>{t.word.tr}</small>}
-                </span>
+                <div key={i} className="s2t-wrap">
+                  <span className={"tok" + (t.word ? "" : t.stop ? " stop" : " miss") + (i === playingToken ? " on" : "") + (openTok === i ? " open" : "")}
+                        onClick={() => !t.word && !t.stop && setOpenTok(openTok === i ? -1 : i)}
+                        title={t.word ? `İşaret: ${t.word.tr}` : t.stop ? "Bağlaç / ek kelime; işaret dilinde genelde kullanılmaz" : "Sözlükte yok — tıkla, yakın kelimeleri gör"}>
+                    {t.text.replace(/[.,!?;:]+$/, "")}
+                    {t.word && t.word.tr.toLocaleLowerCase("tr") !== t.text.replace(/[.,!?;:]+$/, "").toLocaleLowerCase("tr") &&
+                      <small>{t.word.tr}</small>}
+                    {!t.word && !t.stop && <small>{t.suggest.length ? "yakın kelime var ▾" : "sözlükte yok"}</small>}
+                  </span>
+                  {openTok === i && (
+                    <div className="s2t-alts">
+                      <div className="alts-title">“{t.text.replace(/[.,!?;:]+$/, "")}” sözlükte yok</div>
+                      {t.suggest.length
+                        ? t.suggest.map((w) => <button key={w.id} onClick={() => replaceTok(i, w)}>{w.tr} <span>ile değiştir</span></button>)
+                        : <div className="alts-none">Yakın bir kelime bulunamadı; avatar bu kelimeyi atlayacak.</div>}
+                    </div>
+                  )}
+                </div>
               ))}
             </div>
-            {missing > 0 && <div className="t2s-note">Soluk kelimeler sözlükte yok, avatar onları atlıyor.</div>}
+            {missing > 0 && <div className="t2s-note">Turuncu kelimeler 226 kelimelik sözlükte yok. Üstüne tıklarsan yerine kullanılabilecek yakın kelimeleri gösteririm.</div>}
           </div>
         )}
       </div>

@@ -15,3 +15,9 @@ web/public/refs3d/
 web/public/refs.json
 *.vrm
 avatar_preview.html
+
+# tarayici motoru: kopyalanan / uretilen dosyalar
+web/public/mediapipe-wasm/
+web/public/ort/
+web/public/models/
+web/public/model/

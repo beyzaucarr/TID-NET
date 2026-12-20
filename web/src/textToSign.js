@@ -61,7 +61,50 @@ export function textToSigns(text, idx) {
       const w = idx.byTr.get(pair) ?? idx.alias.get(pair);
       if (w) { out.push({ text: raw[i] + " " + raw[i + 1], word: w }); i++; continue; }
     }
-    out.push({ text: raw[i], word: matchToken(a, idx) });
+    const word = matchToken(a, idx);
+    out.push({ text: raw[i], word, stop: !word && STOP.has(a), suggest: word || STOP.has(a) ? [] : suggest(a, idx) });
+  }
+  return out;
+}
+
+// --- sozlukte olmayan kelime icin yakin oneriler ---------------------------
+// Anlamca yakin kelimeler (elle hazirlandi; anahtar: kelimenin koku)
+const RELATED = {
+  su: ["süt", "çay", "içmek"], kahve: ["çay", "süt"], ekmek: ["yemek", "kahvaltı"], aç: ["acıkmak", "yemek"],
+  araba: ["yol", "benzin", "kaza"], otobüs: ["yol", "uzak"], mutlu: ["iyi", "memnun olmak", "gülmek"], sevinç: ["memnun olmak", "gülmek"],
+  ağrı: ["hasta", "doktor", "ilaç"], hastalık: ["hasta", "doktor", "ilaç"], gitmek: ["yol", "uzak"], git: ["yol", "uzak"], gid: ["yol", "uzak"],
+  gel: ["getirmek", "beklemek", "yakın"], konuş: ["söylemek", "söz"], anla: ["bilgi vermek", "bakmak"], iste: ["rica etmek", "sevmek"],
+  oku: ["kitap", "okul", "ezberlemek"], yaz: ["kalem", "kitap"], uyu: ["yatak", "yastık", "yorgun"], sevgili: ["sevmek", "arkadaş"],
+  abi: ["ağabey"], amca: ["akraba", "aile"], teyze: ["akraba", "aile"], dayı: ["akraba", "aile"], hala: ["akraba", "aile"],
+  kedi: ["hayvan", "köpek"], iş: ["çalışmak", "maaş"], bugün: ["zaman", "saat"], şimdi: ["zaman", "saat"], güzel: ["iyi", "tatlı"],
+  sıcak: ["kalorifer"], soğuk: ["kalorifer"], üşü: ["kalorifer"], yağmur: ["şemsiye"], bilgisayar: ["telefon"],
+  öğrenci: ["okul", "öğretmen"], sınav: ["okul", "ezberlemek", "zor"], ders: ["okul", "öğretmen"], affet: ["özür dilemek"],
+  günaydın: ["selam"], merhaba: ["selam"], görüş: ["hoşça kal", "görmek"], doğum: ["hediye", "bayram"], kutla: ["bayram", "hediye"],
+  evlen: ["evli", "düğün"], spor: ["futbol", "olimpiyat"], maç: ["futbol", "gol"], takım: ["futbol"], deniz: ["tatil", "piknik"],
+  otel: ["tatil"], kork: ["tehlike"], kız: ["sinir"], banyo: ["tuvalet", "sabun", "havlu"], duş: ["havlu", "sabun"],
+  kıyafet: ["gömlek", "pantolon"], elbise: ["gömlek"], ayak: ["ayakkabı"], el: ["eldiven"], baş: ["şapka"], para: ["maaş"],
+  alış: ["alışveriş"], market: ["alışveriş"], hastane: ["doktor"], oyun: ["futbol"], polis: ["polis"], arkadaşlık: ["arkadaş"],
+  yemek: ["yemek"], kitaplık: ["kitap"], yorgunluk: ["yorgun"], ev: ["ev"], anneanne: ["nine"], babaanne: ["nine"], dede: ["dede"],
+};
+const RELATED_KEYS = Object.keys(RELATED).sort((a, b) => b.length - a.length);
+
+function lev(a, b) {
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i]);
+  for (let j = 1; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++)
+    d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+  return d[a.length][b.length];
+}
+
+// -> en fazla 3 sozluk kaydi
+function suggest(tok, idx) {
+  const out = [];
+  const add = (w) => { if (w && !out.includes(w) && out.length < 3) out.push(w); };
+  const key = RELATED_KEYS.find((k) => tok.startsWith(k) && (k.length > 2 || tok.length <= k.length + 3));
+  if (key) for (const t of RELATED[key]) add(idx.byTr.get(norm(t)));
+  if (out.length < 3 && tok.length >= 4) {                 // yazim hatasi: "telfon" -> telefon
+    const near = [...idx.byTr.values()].map((w) => [lev(tok, norm(w.tr)), w]).filter(([d, w]) => d <= (norm(w.tr).length > 5 ? 2 : 1));
+    near.sort((a, b) => a[0] - b[0]).forEach(([, w]) => add(w));
   }
   return out;
 }

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 
-const API = "http://127.0.0.1:8000";
-const WS_URL = "ws://127.0.0.1:8000/ws";
+const API = "";   // ayni adres (vite.config.js sunucuya yonlendirir)
+const WS_URL = `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`;
 const FPS = 15;
 const MAX_SECONDS = 4;
 const REPS = 8; // her isaretten kac deneme

@@ -1,10 +1,10 @@
 // Sesli geri bildirim.
 // 1) Sunucudaki dogal Turkce ses (/tts, Microsoft neural sesleri) — en dogal sonuc, internet gerekir.
 // 2) Olmazsa tarayicinin kendi Turkce sesi (Web Speech API).
-const API = "http://127.0.0.1:8000";
+const API = "";   // ayni adres (vite.config.js sunucuya yonlendirir)
 const KEY = "tidnet_sound";
 const VOICE = "tr-TR-EmelNeural";   // kadin ses; erkek icin "tr-TR-AhmetNeural"
-let voice = null, audio = null, serverOk = true;
+let voice = null, audio = null, serverOk = import.meta.env.DEV;   // yayindaki sitede sunucu yok: tarayici sesi
 
 function pickVoice() {
   const all = window.speechSynthesis?.getVoices() ?? [];
@@ -43,7 +43,7 @@ export function speak(text, { force = false } = {}) {
   audio = a;
   a.onerror = () => {               // sunucu sesi yoksa (internet / paket) tarayici sesine gec
     serverOk = false;
-    setTimeout(() => { serverOk = true; }, 60000);   // bir dakika sonra yeniden dene
+    setTimeout(() => { serverOk = import.meta.env.DEV; }, 60000);   // bir dakika sonra yeniden dene
     if (audio === a) { audio = null; browserSpeak(clean); }
   };
   a.play().catch(() => {});

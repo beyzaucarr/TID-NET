@@ -21,10 +21,10 @@ export default function Translator() {
                     onClick={() => { setMode(m.id); setMeasure(false); }}>{m.label}</button>
           ))}
         </div>
-        <button className={"tr-measure" + (measure ? " on" : "")} onClick={() => setMeasure(!measure)}
+        {import.meta.env.DEV && <button className={"tr-measure" + (measure ? " on" : "")} onClick={() => setMeasure(!measure)}
                 title="Doğruluk ölçümü için kullanılan canlı test ekranı">
           📊 Ölçüm modu
-        </button>
+        </button>}
       </div>
       {measure ? <LiveTest /> : mode === "text2sign" ? <TextToSign /> : <SignToText />}
     </section>

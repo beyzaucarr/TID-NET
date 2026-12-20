@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { LocalConnection, sendCanvas } from "./engine/local.js";
 import AvatarView from "./AvatarView.jsx";
 import { signHand, HAND_TEXT } from "./handInfo.js";
 import { speak, stop } from "./speech.js";
 
-const WS_URL = "ws://127.0.0.1:8000/ws";
 const FPS = 15;
 const MAX_SECONDS = 4;
 const PROGRESS_KEY = "tidnet_progress";
@@ -203,7 +203,7 @@ export default function Practice({ initialWord }) {
   useEffect(() => {
     let closed = false, retry;
     const connect = () => {
-      const ws = new WebSocket(WS_URL);
+      const ws = new LocalConnection();
       wsRef.current = ws;
       ws.onopen = () => setWsOk(true);
       ws.onclose = () => { setWsOk(false); if (!closed) retry = setTimeout(connect, 2000); };
@@ -262,7 +262,7 @@ export default function Practice({ initialWord }) {
       if (!v || !c || ws.readyState !== 1 || resultRef.current) return;
       c.width = 640; c.height = 480;
       c.getContext("2d").drawImage(v, 0, 0, 640, 480);
-      c.toBlob((b) => b && ws.readyState === 1 && ws.send(b), "image/jpeg", 0.6);
+      sendCanvas(ws, c, 0.6);
     }, 125);
     return () => { clearInterval(previewTimer.current); if (ws.readyState === 1) ws.send(JSON.stringify({ type: "preview", on: false })); };
   }, [camOk, wsOk, status]);
@@ -272,7 +272,7 @@ export default function Practice({ initialWord }) {
     if (!v || !c || ws?.readyState !== 1) return;
     c.width = 640; c.height = 480;
     c.getContext("2d").drawImage(v, 0, 0, 640, 480);
-    c.toBlob((b) => b && ws.readyState === 1 && ws.send(b), "image/jpeg", 0.7);
+    sendCanvas(ws, c, 0.7);
     if (Date.now() - startedAt.current > MAX_SECONDS * 1000) stop();
   };
   const begin = () => {
@@ -378,7 +378,7 @@ export default function Practice({ initialWord }) {
             {status === "processing" && <div className="cam-rec proc">Değerlendiriliyor…</div>}
             <div className="cam-pills">
               <span className={"pill " + (camOk ? "ok" : "bad")}>Kamera</span>
-              <span className={"pill " + (wsOk ? "ok" : "bad")}>{wsOk ? "Sunucu bağlı" : "Sunucu yok"}</span>
+              <span className={"pill " + (wsOk ? "ok" : "bad")}>{wsOk ? "Model hazır" : "Model yükleniyor…"}</span>
             </div>
           </div>
           {status === "recording" ? (
