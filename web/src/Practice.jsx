@@ -51,7 +51,7 @@ export function drawSkeleton(canvas, pts, { bad = [], color = "rgba(255,255,255,
 // Kayit oncesi konum kontrolu: ham noktalar goruntu koordinatinda (0-1), ayna degil.
 // Hedef: omuzlar goruntunun ortasinda, omuz genisligi genisligin ~%22-40'i (bel ve eller kadraja girer).
 const GUIDE = { head: { x: 0.5, y: 0.27, rx: 0.085, ry: 0.13 }, shY: 0.5, shW: 0.31 };
-function checkPosition(p) {
+export function checkPosition(p) {
   const ok = (q) => q && q[0] != null;
   const nose = p[0], ls = p[1], rs = p[2];
   if (!ok(ls) || !ok(rs) || !ok(nose)) return { ok: false, msg: "Kameranın karşısına geç; yüzün kutuya, omuzların görüntüye girsin." };
@@ -67,7 +67,7 @@ function checkPosition(p) {
 }
 // Yuz kutusu (goruntu koordinati) ve koseli cerceve
 const FACE = { x: 0.5, y: 0.29, w: 0.21, h: 0.30 };
-function drawGuide(canvas, ok) {
+export function drawGuide(canvas, ok) {
   if (!canvas) return;
   const g = canvas.getContext("2d"), W = canvas.width, H = canvas.height;
   const x = (FACE.x - FACE.w / 2) * W, y = (FACE.y - FACE.h / 2) * H, w = FACE.w * W, h = FACE.h * H;

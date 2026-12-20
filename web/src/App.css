@@ -226,3 +226,4 @@ header p { margin: 4px 0 24px; color: var(--muted); }
 .s2t-alts .del { color: #FF8A8A; border-top: 1px solid rgba(255,255,255,.08); border-radius: 0 0 8px 8px; }
 .t2s-actions .chip:disabled { opacity: .4; cursor: default; }
 @media (max-width: 900px) { .s2t { grid-template-columns: 1fr; } }
+.s2t-state.warn { background: rgba(229,140,40,.9); }

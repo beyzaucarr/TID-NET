@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { drawSkeleton, drawHands } from "./Practice.jsx";
+import { drawSkeleton, drawHands, checkPosition, drawGuide } from "./Practice.jsx";
 import { speak } from "./speech.js";
 
 const WS_URL = "ws://127.0.0.1:8000/ws";
@@ -19,6 +19,9 @@ export default function SignToText() {
   const [sentence, setSentence] = useState([]);       // [{preds, pick}]
   const [open, setOpen] = useState(-1);               // alternatifleri acik olan kelime
   const [error, setError] = useState("");
+  const [ready, setReady] = useState(false);          // konum en az 1 sn dogru kaldi
+  const [guide, setGuide] = useState({ ok: false, msg: "Kameranın karşısına geç." });
+  const okSince = useRef(0);
 
   useEffect(() => {
     fetch("/words.json").then((r) => r.json()).then((all) => setWords(new Map(all.map((w) => [w.id, w]))));
@@ -42,11 +45,25 @@ export default function SignToText() {
       ws.onclose = () => { setWsOk(false); if (!closed) retry = setTimeout(connect, 2000); };
       ws.onmessage = (e) => {
         const d = JSON.parse(e.data);
-        if (!runRef.current) return;
         if (d.type === "lm") {
-          drawSkeleton(overlayRef.current, d.p, { bodyOnly: true });
-          drawHands(overlayRef.current, d.p);
-        } else if (d.type === "cstate") setActive(d.state === "active");
+          const chk = checkPosition(d.p);
+          setGuide((g) => (g.ok === chk.ok && g.msg === chk.msg ? g : chk));
+          if (runRef.current) {
+            drawSkeleton(overlayRef.current, d.p, { bodyOnly: true });
+            drawHands(overlayRef.current, d.p);
+            return;
+          }
+          const cv = overlayRef.current;
+          cv?.getContext("2d").clearRect(0, 0, cv.width, cv.height);
+          drawGuide(cv, chk.ok);
+          drawHands(cv, d.p);
+          const now = Date.now();
+          if (chk.ok) { if (!okSince.current) okSince.current = now; if (now - okSince.current > 1000) setReady(true); }
+          else { okSince.current = 0; setReady(false); }
+          return;
+        }
+        if (!runRef.current) return;
+        if (d.type === "cstate") setActive(d.state === "active");
         else if (d.type === "word") {
           setSentence((s) => [...s, { preds: d.predictions, pick: 0 }]);
           speak(trName(d.predictions[0], wordsRef.current));
@@ -56,6 +73,21 @@ export default function SignToText() {
     connect();
     return () => { closed = true; clearTimeout(retry); wsRef.current?.close(); };
   }, []);
+
+  // baslamadan once: konum rehberi icin yavas kare gonder
+  useEffect(() => {
+    if (running || !camOk || !wsOk) return;
+    const ws = wsRef.current;
+    ws.send(JSON.stringify({ type: "preview", on: true }));
+    const id = setInterval(() => {
+      const v = videoRef.current, c = grabRef.current;
+      if (!v || !c || ws.readyState !== 1) return;
+      c.width = 640; c.height = 480;
+      c.getContext("2d").drawImage(v, 0, 0, 640, 480);
+      c.toBlob((b) => b && ws.readyState === 1 && ws.send(b), "image/jpeg", 0.6);
+    }, 125);
+    return () => { clearInterval(id); if (ws.readyState === 1) ws.send(JSON.stringify({ type: "preview", on: false })); };
+  }, [running, camOk, wsOk]);
 
   // calisirken kareleri gonder
   useEffect(() => {
@@ -89,25 +121,27 @@ export default function SignToText() {
   return (
     <div className="s2t">
       <div className="s2t-cam">
-        <div className={"cam" + (running ? " live" : "")}>
+        <div className={"cam" + (running || ready ? " live" : "")}>
           <video ref={videoRef} autoPlay playsInline muted />
           <canvas ref={overlayRef} width={640} height={480} className="cam-overlay" />
           <canvas ref={grabRef} style={{ display: "none" }} />
-          {running && (
-            <div className={"s2t-state" + (active ? " on" : "")}>
-              {active ? "● İşaret algılanıyor…" : "Hazır — işareti yap, sonra ellerini indir"}
+          {running ? (
+            <div className={"s2t-state" + (active ? " on" : "") + (!guide.ok && !active ? " warn" : "")}>
+              {active ? "● İşaret algılanıyor…" : guide.ok ? "Hazır — işareti yap, sonra ellerini indir" : guide.msg}
             </div>
+          ) : (
+            <div className={"cam-guide" + (guide.ok ? " ok" : "")}>{guide.ok ? "✓ " : ""}{guide.msg}</div>
           )}
           <div className="cam-pills">
             <span className={"pill " + (camOk ? "ok" : "bad")}>Kamera</span>
             <span className={"pill " + (wsOk ? "ok" : "bad")}>{wsOk ? "Sunucu bağlı" : "Sunucu yok"}</span>
           </div>
         </div>
-        <button className={"practice" + (running ? " stop" : "")} onClick={toggle} disabled={!camOk || !wsOk}>
-          {running ? "■ Durdur" : "▶ Çevirmeye başla"}
+        <button className={"practice" + (running ? " stop" : "")} onClick={toggle} disabled={!camOk || !wsOk || (!running && !ready)}>
+          {running ? "■ Durdur" : ready ? "▶ Çevirmeye başla" : "Önce yüzünü ve omuzlarını çerçeveye yerleştir"}
         </button>
         {error && <div className="t2s-note warn">{error}</div>}
-        <div className="t2s-note">Her kelimeden sonra ellerini kısa bir an indir; sistem kelimeleri böyle ayırıyor.</div>
+        <div className="t2s-note">Her kelimeden sonra ellerini kısa bir an kucağına / beline indir; sistem kelimeleri böyle ayırıyor.</div>
       </div>
 
       <div className="s2t-out">
