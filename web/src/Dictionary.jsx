@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import AvatarView from "./AvatarView.jsx";
+import { signHand, HAND_TEXT } from "./handInfo.js";
 
 const ITEM_H = 64;   // tekerlekteki satir yuksekligi
 const VISIBLE = 5;   // seciliden yukari/asagi gosterilen satir sayisi
@@ -12,6 +13,7 @@ export default function Dictionary({ onPractice }) {
   const [mirror, setMirror] = useState(false);
   const [showVideo, setShowVideo] = useState(false);
   const wheelLock = useRef(0);
+  const [hand, setHand] = useState(null);
 
   // kelime listesi + hangi kelimelerin hareket verisi var
   useEffect(() => {
@@ -37,6 +39,12 @@ export default function Dictionary({ onPractice }) {
 
   const safeSel = Math.min(sel, Math.max(filtered.length - 1, 0));
   const current = filtered[safeSel];
+  useEffect(() => {
+    let off = false; setHand(null);
+    signHand(current?.key).then((h) => !off && setHand(h)).catch(() => {});
+    return () => { off = true; };
+  }, [current?.key]);
+
   const move = (d) => setSel((s) => Math.max(0, Math.min(filtered.length - 1, Math.min(s, filtered.length - 1) + d)));
 
   useEffect(() => {
@@ -84,6 +92,7 @@ export default function Dictionary({ onPractice }) {
                 <button key={w.key} className={"wheel-item d" + Math.min(d, 4)} onClick={() => setSel(i)}>
                   <span className="tr">{w.tr}</span>
                   {d === 0 && <span className="en">{w.en}</span>}
+                  {d === 0 && hand && <span className={"hand-badge inline" + (hand === "iki" ? " two" : "")}>✋ {HAND_TEXT[hand].short}</span>}
                 </button>
               );
             })}

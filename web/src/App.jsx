@@ -1,6 +1,8 @@
 import { useState } from "react";
 import Dictionary from "./Dictionary.jsx";
 import Translator from "./Translator.jsx";
+import Practice from "./Practice.jsx";
+import { isMuted, setMuted, canSpeak, speak } from "./speech.js";
 import "./App.css";
 
 const TABS = [
@@ -12,6 +14,11 @@ const TABS = [
 export default function App() {
   const [tab, setTab] = useState("dict");
   const [practiceWord, setPracticeWord] = useState(null);
+  const [muted, setMute] = useState(isMuted);
+  const toggleSound = () => {
+    const m = !muted; setMuted(m); setMute(m);
+    if (!m) speak("Ses açık", { force: true });
+  };
 
   return (
     <div className="shell">
@@ -24,18 +31,18 @@ export default function App() {
             </button>
           ))}
         </div>
+        {canSpeak() && (
+          <button className={"sound-btn" + (muted ? " off" : "")} onClick={toggleSound}
+                  title={muted ? "Sesi aç" : "Sesi kapat"}>
+            {muted ? "🔇" : "🔊"}
+          </button>
+        )}
       </nav>
 
       {tab === "dict" && (
         <Dictionary onPractice={(w) => { setPracticeWord(w); setTab("practice"); }} />
       )}
-      {tab === "practice" && (
-        <section className="soon">
-          <h2>Pratik</h2>
-          <p>{practiceWord ? <>Seçilen kelime: <b>{practiceWord.tr}</b>. </> : null}
-             Kamera ile işaret yapıp geri bildirim alacağın bölüm hazırlanıyor.</p>
-        </section>
-      )}
+      {tab === "practice" && <Practice key={practiceWord?.key ?? "none"} initialWord={practiceWord} />}
       {tab === "translate" && <Translator />}
     </div>
   );

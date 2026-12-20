@@ -84,7 +84,7 @@ export class AvatarPlayer {
   constructor(container, { models = ["/avatar.vrm", "/sample.vrm"] } = {}) {
     this.container = container;
     this.models = models;
-    this.speed = 1; this.playing = true; this.t = 0; this.tracks = null; this.onLoop = null;
+    this.speed = 1; this.gap = 0.7; this.playing = true; this.t = 0; this.tracks = null; this.onLoop = null;
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
     this.renderer.setPixelRatio(window.devicePixelRatio);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -216,7 +216,7 @@ export class AvatarPlayer {
     if (this.vrm && this.tracks) {
       const n = this.tracks.n, fps = this.tracks.fps || 30;
       if (this.playing) this.t += dt * fps * this.speed;
-      if (this.t > n - 1 + fps * 0.7) { this.t = 0; this.onLoop?.(); }
+      if (this.t > n - 1 + fps * this.gap) { this.t = 0; this.onLoop?.(); }
       this._applyFrame(Math.min(Math.floor(this.t), n - 1));
       this.vrm.update(dt);
     }
